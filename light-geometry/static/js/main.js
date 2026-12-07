@@ -439,6 +439,7 @@ const CROSS_NOTE = {
   re10k: 'RealEstate10K. Four frames of an indoor walk, each relit to a different light.',
   wildcity: 'WildCity Scene49. Four views of one city block under different light.',
 };
+const CROSS_PAN = { aachen: 0.17, eth3d: 0.15, co3d: 0.18, wildcity: 0.12 };
 function crossGallery() {
   const root = document.getElementById('cross-viewer');
   if (!root) return;
@@ -486,7 +487,14 @@ function crossGallery() {
     });
     r2.sort((x, y) => x - y);
     const rad = Math.sqrt(r2[Math.floor(0.9 * (r2.length - 1))]);
-    pv.setHome(viewBehindCams(meta.gt_cams, tg, Math.max(2.0, rad / Math.tan(THREE.MathUtils.degToRad(19)))), tg);
+    const dist = Math.max(2.0, rad / Math.tan(THREE.MathUtils.degToRad(19))), eye = viewBehindCams(meta.gt_cams, tg, dist);
+    const pan = CROSS_PAN[key] || 0;   // screen-space pan (as a right-drag), in fractions of the view height; > 0 moves the scene down
+    if (pan) {
+      const f = tg.clone().sub(eye).normalize(), r = f.clone().cross(new THREE.Vector3(0, 0, 1)).normalize(), u = r.clone().cross(f);
+      const d = u.multiplyScalar(pan * 2 * eye.distanceTo(tg) * Math.tan(THREE.MathUtils.degToRad(19)));
+      eye.add(d); tg.add(d);
+    }
+    pv.setHome(eye, tg);
     pv.resize();
     document.getElementById('cross-caption').textContent = CROSS_NOTE[key];
     loading.classList.add('done');
