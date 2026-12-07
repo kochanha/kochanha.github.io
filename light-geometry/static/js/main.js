@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const COL = { gt: 0x111111, gtDark: 0xf2f2f2, native: 0xcc6677, ours: 0x44aa99 };
@@ -195,74 +198,125 @@ function lightcityStrip() {
   if (!reduceMotion) setInterval(() => { if (!user) set(!multi); }, 3000);
 }
 
+/* ---------------- camera rigs: thick frustum, photo on the image plane, up tick, error link ---------------- */
+function rows3(T) { return [0, 1, 2].map((i) => T[i]); }
+function camRig(T, o) {
+  // T: OpenCV camera-to-world (x right, y down, z forward), 3x4 or 4x4 rows.
+  const R = rows3(T), c = new THREE.Vector3(R[0][3], R[1][3], R[2][3]);
+  const w = (x, y, z) => new THREE.Vector3(...[0, 1, 2].map((i) => R[i][3] + R[i][0] * x + R[i][1] * y + R[i][2] * z));
+  const s = o.size, hw = 0.5 * s * (o.aspect || 1.5), hh = 0.5 * s, d = s;
+  const k = [w(-hw, -hh, d), w(hw, -hh, d), w(hw, hh, d), w(-hw, hh, d)];
+  const up = w(0, -hh * 1.55, d);
+  const seg = [c, k[0], c, k[1], c, k[2], c, k[3], k[0], k[1], k[1], k[2], k[2], k[3], k[3], k[0], k[0], up, up, k[1]];
+  const grp = new THREE.Group();
+  const lg = new LineSegmentsGeometry().setPositions(seg.flatMap((v) => [v.x, v.y, v.z]));
+  const lm = new LineMaterial({ color: o.color, linewidth: o.width || 2.6 }); o.mats.push(lm);
+  grp.add(new LineSegments2(lg, lm));
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.Float32BufferAttribute(k.flatMap((v) => [v.x, v.y, v.z]), 3));
+  pg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
+  pg.setIndex([0, 1, 2, 0, 2, 3]);
+  const pm = o.tex ? new THREE.MeshBasicMaterial({ map: o.tex, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
+    : new THREE.MeshBasicMaterial({ color: o.color, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
+  grp.add(new THREE.Mesh(pg, pm));
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(s * 0.09, 12, 8), new THREE.MeshBasicMaterial({ color: o.color }));
+  dot.position.copy(c); grp.add(dot);
+  grp.userData = { center: c, line: lm, fill: o.tex ? null : pm, dot: dot.material };
+  return grp;
+}
+function errLinks(pred, gt, color, mats) {
+  const pos = [];
+  pred.forEach((p, i) => { const a = p.userData.center, b = gt[i].userData.center; pos.push(a.x, a.y, a.z, b.x, b.y, b.z); });
+  const g = new LineSegmentsGeometry().setPositions(pos);
+  const m = new LineMaterial({ color, linewidth: 1.6, dashed: true, dashSize: 0.035, gapSize: 0.03, transparent: true, opacity: 0.85 }); mats.push(m);
+  const l = new LineSegments2(g, m); l.computeLineDistances(); return l;
+}
+function recolorRig(r, hex) { r.userData.line.color.setHex(hex); r.userData.dot.color.setHex(hex); if (r.userData.fill) r.userData.fill.color.setHex(hex); }
+const texLoader = new THREE.TextureLoader();
+const loadTex = (url) => new Promise((res) => texLoader.load(url, (t) => { t.colorSpace = THREE.SRGBColorSpace; res(t); }, undefined, () => res(null)));
+const gtHex = () => (isLight() ? COL.gt : COL.gtDark);
+
+/* Two canvases (native | ours) driven by one camera. */
+function pairViewer(root) {
+  const views = ['native', 'ours'].map((arm) => {
+    const el = root.querySelector(`.viewer.${arm}`), canvas = el.querySelector('canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    return { arm, el, canvas, renderer, scene: new THREE.Scene(), mats: [], gt: [] };
+  });
+  const cam = new THREE.PerspectiveCamera(38, 1, 0.01, 200); cam.up.set(0, 0, 1);
+  const controls = views.map((v) => {
+    const c = new OrbitControls(cam, v.canvas);
+    c.enableDamping = true; c.dampingFactor = 0.08; c.rotateSpeed = 0.7; c.minDistance = 0.3; c.maxDistance = 14;
+    c.autoRotate = !reduceMotion; c.autoRotateSpeed = 0.6; return c;
+  });
+  controls.forEach((c) => c.addEventListener('change', () => controls.forEach((o) => { if (o !== c) o.target.copy(c.target); })));
+  const api = { views, cam, controls, home: null };
+  api.setHome = (eye, tg) => { api.home = () => { cam.position.copy(eye); controls.forEach((c) => { c.target.copy(tg); c.update(); }); }; api.home(); };
+  api.spin = (on) => controls.forEach((c) => (c.autoRotate = on));
+  api.clear = () => views.forEach((v) => {
+    v.scene.traverse((x) => { if (x.geometry) x.geometry.dispose(); if (x.material) x.material.dispose(); });
+    v.scene.clear(); v.mats.length = 0; v.gt = [];
+  });
+  function resize() {
+    views.forEach((v) => {
+      const w = v.canvas.clientWidth, h = v.canvas.clientHeight; v.renderer.setSize(w, h, false); cam.aspect = w / h;
+      v.mats.forEach((m) => m.resolution.set(w, h));
+    });
+    cam.updateProjectionMatrix();
+  }
+  api.resize = resize;
+  window.addEventListener('resize', resize);
+  themeListeners.push(() => views.forEach((v) => v.gt.forEach((r) => recolorRig(r, gtHex()))));
+  let visible = true;
+  new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(root);
+  (function loop() {
+    if (visible) { controls.forEach((c) => c.update()); views.forEach((v) => v.renderer.render(v.scene, cam)); }
+    requestAnimationFrame(loop);
+  })();
+  return api;
+}
+// an oblique view from behind and above the reference cameras, so cameras sit in front of the scene
+function viewBehindCams(gtCams, target, dist = 4.6, elev = 0.56, turn = 0.5) {
+  const P = new THREE.Vector3(); gtCams.forEach((T) => P.add(new THREE.Vector3(T[0][3], T[1][3], T[2][3]))); P.divideScalar(gtCams.length);
+  const dir = P.clone().sub(target); dir.z = 0; if (dir.lengthSq() < 1e-6) dir.set(0, -1, 0); dir.normalize();
+  dir.applyAxisAngle(new THREE.Vector3(0, 0, 1), turn);
+  return target.clone().addScaledVector(dir, dist * Math.cos(elev)).add(new THREE.Vector3(0, 0, dist * Math.sin(elev)));
+}
+function wireButtons(pv, resetId, spinId) {
+  const spinBtn = document.getElementById(spinId);
+  const label = (on) => (spinBtn.innerHTML = on ? '<i class="fas fa-pause"></i> Auto-rotate' : '<i class="fas fa-play"></i> Auto-rotate');
+  spinBtn.addEventListener('click', () => { const on = !pv.controls[0].autoRotate; pv.spin(on); label(on); });
+  label(!reduceMotion);
+  pv.views.forEach((v) => v.canvas.addEventListener('pointerdown', () => { pv.spin(false); label(false); }));
+  document.getElementById(resetId).addEventListener('click', () => pv.home && pv.home());
+}
+
 /* ---------------- interactive teaser (two synced viewers) ---------------- */
 async function teaser() {
   const root = document.getElementById('teaser-viewer');
   if (!root) return;
-  const meta = await (await fetch('./static/models/teaser_cams.json')).json();
-  const arms = ['native', 'ours'];
-  const views = arms.map((arm) => {
-    const el = root.querySelector(`.viewer.${arm}`);
-    const canvas = el.querySelector('canvas');
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-    const scene = new THREE.Scene();
-    return { arm, el, canvas, renderer, scene, gt: [] };
-  });
-  // one camera + one controls object drive both canvases
-  const cam = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
-  cam.up.set(0, 0, 1);
-  const home = () => {
-    const el = THREE.MathUtils.degToRad(20), az = THREE.MathUtils.degToRad(-35), r = 4.6;
-    const tg = new THREE.Vector3(0, -1.0, 0);   // between the scene and the cameras (cameras sit at y ~ -2.5)
-    cam.position.set(tg.x + r * Math.cos(el) * Math.cos(az), tg.y + r * Math.cos(el) * Math.sin(az), tg.z + r * Math.sin(el));
-    controlsList.forEach((c) => { c.target.copy(tg); c.update(); });
-  };
-  const controlsList = views.map((v) => {
-    const c = new OrbitControls(cam, v.canvas);
-    c.enableDamping = true; c.dampingFactor = 0.08; c.rotateSpeed = 0.7; c.minDistance = 0.6; c.maxDistance = 8;
-    c.autoRotate = !reduceMotion; c.autoRotateSpeed = 0.6;
-    return c;
-  });
-  const controls = controlsList[0];
-  controlsList.forEach((c) => c.addEventListener('change', () => controlsList.forEach((o) => { if (o !== c) o.target.copy(c.target); })));
-  const stopSpin = () => { controlsList.forEach((c) => (c.autoRotate = false)); spinBtn.innerHTML = '<i class="fas fa-play"></i> Auto-rotate'; };
-  const spinBtn = document.getElementById('teaser-spin');
-  spinBtn.addEventListener('click', () => {
-    const on = !controlsList[0].autoRotate;
-    controlsList.forEach((c) => (c.autoRotate = on));
-    spinBtn.innerHTML = on ? '<i class="fas fa-pause"></i> Auto-rotate' : '<i class="fas fa-play"></i> Auto-rotate';
-  });
-  if (reduceMotion) spinBtn.innerHTML = '<i class="fas fa-play"></i> Auto-rotate';
-  views.forEach((v) => v.canvas.addEventListener('pointerdown', stopSpin));
-  document.getElementById('teaser-reset').addEventListener('click', home);
-  home();
-
-  await Promise.all(views.map(async (v) => {
+  const pv = pairViewer(root);
+  wireButtons(pv, 'teaser-reset', 'teaser-spin');
+  pv.setHome(new THREE.Vector3(3.54, -3.48, 1.57), new THREE.Vector3(0, -1.0, 0));
+  const [meta, tex] = await Promise.all([
+    fetch('./static/models/teaser_cams.json').then((r) => r.json()),
+    Promise.all([0, 1].map((i) => loadTex(`./static/images/teaser_input_${i}.jpg`))),
+  ]);
+  await Promise.all(pv.views.map(async (v) => {
     const geo = await loadPly(`./static/models/teaser_${v.arm}.ply`);
     v.scene.add(pointsFrom(geo, 0.011));
-    meta.cams.gt.forEach((c) => { const f = frustum(c, isLight() ? COL.gt : COL.gtDark); v.gt.push(f); v.scene.add(f); });
-    meta.cams[v.arm].forEach((c) => v.scene.add(frustum(c, COL[v.arm])));
+    v.gt = meta.cams.gt.map((T) => camRig(T, { color: gtHex(), size: 0.4, mats: v.mats, width: 2.2 }));
+    const pr = meta.cams[v.arm].map((T, i) => camRig(T, { color: COL[v.arm], size: 0.4, mats: v.mats, tex: tex[i], width: 3 }));
+    [...v.gt, ...pr].forEach((r) => v.scene.add(r));
+    v.scene.add(errLinks(pr, v.gt, COL[v.arm], v.mats));
     const m = meta.metrics[v.arm];
     v.el.querySelector('.viewer-metric').innerHTML = `rot. err <b>${m.rot.toFixed(1)}&deg;</b> &middot; trans. err <b>${m.trans.toFixed(1)}&deg;</b>`;
   }));
-  themeListeners.push(() => views.forEach((v) => v.gt.forEach((f) => f.material.color.setHex(isLight() ? COL.gt : COL.gtDark))));
+  const tg = new THREE.Vector3(0, -0.9, 0.1);
+  pv.setHome(viewBehindCams(meta.cams.gt, tg, 4.3, 0.42, 0.6), tg);
+  pv.resize();
   document.getElementById('teaser-loading').classList.add('done');
-
-  let visible = true;
-  new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(root);
-  function resize() {
-    views.forEach((v) => { const w = v.canvas.clientWidth, h = v.canvas.clientHeight; v.renderer.setSize(w, h, false); cam.aspect = w / h; });
-    cam.updateProjectionMatrix();
-  }
-  window.addEventListener('resize', resize); resize();
-  (function loop() {
-    if (visible) {
-      controlsList.forEach((c) => c.update());
-      views.forEach((v) => v.renderer.render(v.scene, cam));
-    }
-    requestAnimationFrame(loop);
-  })();
 }
 
 /* ---------------- quantitative chart (main Tab. 1) ---------------- */
@@ -315,24 +369,69 @@ function chart() {
   ob.observe(box);
 }
 
-/* ---------------- video gallery ---------------- */
-const GALLERY = {
-  aachen_grid: 'Aachen Day-Night: real day and night photographs of the same street. VGGT-Ω (top) and π³ (bottom), native (left) and with our adapter (right).',
-  eth3d_grid: 'ETH3D with relit views. VGGT-Ω (top) and π³ (bottom), native (left) and with our adapter (right).',
-  co3d_grid: 'CO3Dv2 with relit views. VGGT-Ω (top) and π³ (bottom), native (left) and with our adapter (right).',
-  re10k_grid: 'RealEstate10K with relit views. VGGT-Ω (top) and π³ (bottom), native (left) and with our adapter (right).',
-  '25_wc_Scene49': 'WildCity with views under different light, all four backbones. Native (top) and with our adapter (bottom). Numbers give point-map F-score / AUC@30.',
+/* ---------------- cross-dataset gallery: interactive point maps ---------------- */
+const MODEL_NAME = { vggt: 'VGGT', da3: 'DA3', omega: 'VGGT-Ω', pi3: 'π³' };
+const CROSS_NOTE = {
+  aachen: 'Aachen Day-Night. Real photographs of one street, three by day and one at night.',
+  eth3d: 'ETH3D facade. Four views, each relit to a different light.',
+  co3d: 'CO3Dv2 bench. Four views of one object, each relit to a different light.',
+  re10k: 'RealEstate10K. Four frames of an indoor walk, each relit to a different light.',
+  wildcity: 'WildCity Scene49. Four views of one city block under different light.',
 };
-function gallery() {
-  const v = document.getElementById('gallery-video');
-  if (!v) return;
-  const cap = document.getElementById('gallery-caption');
-  cap.textContent = GALLERY.aachen_grid;
-  document.querySelectorAll('.gtab').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.gtab').forEach((x) => x.classList.toggle('is-active', x === b));
-    v.poster = `./static/videos/${b.dataset.v}.jpg`; v.src = `./static/videos/${b.dataset.v}.mp4`;
-    v.play().catch(() => {}); cap.textContent = GALLERY[b.dataset.v];
+function crossGallery() {
+  const root = document.getElementById('cross-viewer');
+  if (!root) return;
+  const pv = pairViewer(root);
+  wireButtons(pv, 'cross-reset', 'cross-spin');
+  const cache = {}, loading = document.getElementById('cross-loading');
+  const modelBox = document.getElementById('cross-models'), inBox = document.getElementById('cross-inputs');
+  let cur = { key: null, model: null }, token = 0;
+  const get = (key) => cache[key] || (cache[key] = (async () => {
+    const meta = await (await fetch(`./static/models/cross/${key}.json`)).json();
+    const [buf, tex] = await Promise.all([
+      fetch(`./static/models/cross/${key}.bin`).then((r) => r.arrayBuffer()),
+      Promise.all(meta.inputs.map((im) => loadTex(`./static/images/cross/${im.file}`))),
+    ]);
+    return { meta, buf, tex };
+  })());
+  async function show(key, model) {
+    const my = ++token; loading.classList.remove('done');
+    const { meta, buf, tex } = await get(key);
+    if (my !== token) return;
+    model = meta.models.includes(model) ? model : meta.models[0];
+    cur = { key, model };
+    modelBox.innerHTML = meta.models.map((m) => `<button class="mtab${m === model ? ' is-active' : ''}" data-m="${m}">${MODEL_NAME[m]}</button>`).join('');
+    modelBox.querySelectorAll('.mtab').forEach((b) => b.addEventListener('click', () => show(cur.key, b.dataset.m)));
+    inBox.innerHTML = meta.inputs.map((im, i) => `<img src="./static/images/cross/${im.file}" alt="${meta.title} input view ${i + 1}">`).join('');
+    pv.clear();
+    const aspect = meta.inputs.map((im) => im.w / im.h), size = Math.min(0.26, Math.max(0.14, meta.cam_size * 1.2));
+    pv.views.forEach((v) => {
+      const a = meta.arms.find((x) => x.model === model && x.kind === v.arm);
+      const pos = new Float32Array(buf, a.off, a.n * 3), rgb = new Uint8Array(buf, a.off + a.n * 12, a.n * 3);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true));
+      v.scene.add(pointsFrom(g, 0.03));
+      v.gt = meta.gt_cams.map((T, i) => camRig(T, { color: gtHex(), size, aspect: aspect[i], mats: v.mats, width: 2.2 }));
+      const pr = a.cams.map((T, i) => camRig(T, { color: COL[v.arm], size, aspect: aspect[i], tex: tex[i], mats: v.mats, width: 3 }));
+      [...v.gt, ...pr].forEach((r) => v.scene.add(r));
+      v.scene.add(errLinks(pr, v.gt, COL[v.arm], v.mats));
+      v.el.querySelector('.viewer-tag span.t').textContent = v.arm === 'native' ? `Native ${MODEL_NAME[model]}` : `${MODEL_NAME[model]} + adapter (Ours)`;
+      v.el.querySelector('.viewer-metric').innerHTML = `pose AUC@30 <b>${a.auc30.toFixed(1)}</b>`;
+    });
+    const cm = new THREE.Vector3(); meta.gt_cams.forEach((T) => cm.add(new THREE.Vector3(T[0][3], T[1][3], T[2][3]))); cm.divideScalar(meta.gt_cams.length);
+    const tg = cm.multiplyScalar(0.4);   // between the scene centre and the cameras
+    pv.setHome(viewBehindCams(meta.gt_cams, tg, 4.2), tg);
+    pv.resize();
+    document.getElementById('cross-caption').textContent = CROSS_NOTE[key];
+    loading.classList.add('done');
+  }
+  document.querySelectorAll('#cross-tabs .gtab').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#cross-tabs .gtab').forEach((x) => x.classList.toggle('is-active', x === b));
+    show(b.dataset.k, null);
   }));
+  const ob = new IntersectionObserver((es) => { if (es[0].isIntersecting) { show('aachen', null); ob.disconnect(); } }, { rootMargin: '300px' });
+  ob.observe(root);
 }
 
 /* ---------------- bibtex copy ---------------- */
@@ -340,4 +439,4 @@ document.getElementById('copy-bib')?.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(document.getElementById('bib-text').textContent); e.currentTarget.innerHTML = '<i class="fas fa-check"></i> Copied'; } catch (err) { /* clipboard unavailable */ }
 });
 
-heroMorph(); relightPad(); lightcityStrip(); teaser(); chart(); gallery();
+heroMorph(); relightPad(); lightcityStrip(); teaser(); chart(); crossGallery();

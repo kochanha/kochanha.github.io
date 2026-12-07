@@ -174,6 +174,7 @@
         <span><i class="cam gt"></i>COLMAP reference cameras</span>
         <span><i class="cam native"></i>Native</span>
         <span><i class="cam ours"></i>Ours</span>
+        <span><i class="cam link"></i>Offset to reference</span>
         <button class="chip" id="teaser-reset"><i class="fas fa-rotate-left"></i> Reset view</button>
         <button class="chip" id="teaser-spin"><i class="fas fa-pause"></i> Auto-rotate</button>
       </div>
@@ -291,21 +292,43 @@
     <p class="kicker">05 &middot; Generalization</p>
     <h2>Beyond the training data</h2>
     <p class="lede">The frozen adapters transfer to datasets never seen during adapter training, from real day&ndash;night captures to relit object and indoor sequences.
-      Each panel compares native and adapted point maps with predicted cameras (colored) and reference cameras (black).</p>
+      Pick a dataset and a backbone. Each predicted camera carries its input photograph, and a dashed line joins it to its reference camera. Drag to orbit, scroll to zoom.</p>
   </div>
 
-  <div class="gallery reveal" id="gallery-tabs">
-    <div class="gtabs" role="tablist">
-      <button class="gtab is-active" data-v="aachen_grid">Aachen Day-Night</button>
-      <button class="gtab" data-v="eth3d_grid">ETH3D</button>
-      <button class="gtab" data-v="co3d_grid">CO3Dv2</button>
-      <button class="gtab" data-v="re10k_grid">RealEstate10K</button>
-      <button class="gtab" data-v="25_wc_Scene49">WildCity</button>
+  <div class="cross reveal">
+    <div class="gtabs" role="tablist" id="cross-tabs">
+      <button class="gtab is-active" data-k="aachen">Aachen Day-Night</button>
+      <button class="gtab" data-k="eth3d">ETH3D</button>
+      <button class="gtab" data-k="co3d">CO3Dv2</button>
+      <button class="gtab" data-k="re10k">RealEstate10K</button>
+      <button class="gtab" data-k="wildcity">WildCity</button>
     </div>
-    <div class="gvideo">
-      <video id="gallery-video" src="./static/videos/aachen_grid.mp4" poster="./static/videos/aachen_grid.jpg" autoplay muted loop playsinline preload="metadata"></video>
+    <div class="cross-bar">
+      <div class="cross-inputs" id="cross-inputs"></div>
+      <div class="cross-models"><span class="cross-label">Backbone</span><span id="cross-models"></span></div>
     </div>
-    <p class="gcaption" id="gallery-caption"></p>
+    <div class="viewer-pair" id="cross-viewer">
+      <div class="viewer native">
+        <div class="viewer-tag"><span class="dot"></span><span class="t">Native</span></div>
+        <canvas></canvas>
+        <div class="viewer-metric"></div>
+      </div>
+      <div class="viewer ours">
+        <div class="viewer-tag"><span class="dot"></span><span class="t">Ours</span></div>
+        <canvas></canvas>
+        <div class="viewer-metric"></div>
+      </div>
+      <div class="viewer-legend">
+        <span><i class="cam gt"></i>Reference cameras</span>
+        <span><i class="cam native"></i>Native</span>
+        <span><i class="cam ours"></i>Ours</span>
+        <span><i class="cam link"></i>Offset to reference</span>
+        <button class="chip" id="cross-reset"><i class="fas fa-rotate-left"></i> Reset view</button>
+        <button class="chip" id="cross-spin"><i class="fas fa-pause"></i> Auto-rotate</button>
+      </div>
+      <div class="viewer-loading" id="cross-loading">Loading point maps&hellip;</div>
+    </div>
+    <p class="gcaption" id="cross-caption"></p>
   </div>
 </section>
 

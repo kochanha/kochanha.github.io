@@ -331,3 +331,13 @@ h2 { font-family: "Inter", system-ui, sans-serif; font-weight: 800; font-size: c
 .nw { white-space: nowrap; }
 
 .hero-inner { text-shadow: 0 1px 2px rgba(0,0,0,0.9), 0 0 18px rgba(0,0,0,0.75); }
+
+.cross-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 4px 0 14px; }
+.cross-inputs { display: flex; gap: 8px; }
+.cross-inputs img { height: 58px; width: auto; border-radius: 6px; border: 1px solid var(--line); display: block; }
+.cross-models { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cross-label { color: var(--muted); font-size: 13px; margin-right: 4px; }
+.mtab { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 5px 13px; font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; margin-right: 6px; }
+.mtab.is-active { background: var(--accent); color: #111; border-color: var(--accent); }
+.cam.link { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px); }
+@media (max-width: 640px) { .cross-inputs img { height: 44px; } }
