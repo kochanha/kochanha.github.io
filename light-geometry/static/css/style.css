@@ -346,3 +346,5 @@ h2 { font-family: "Inter", system-ui, sans-serif; font-weight: 800; font-size: c
 .cam.link { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px); }
 @media (max-width: 900px) { .cross-grid { grid-template-columns: 1fr; } .cross-inputs { grid-template-columns: repeat(4, 1fr); } .cross-grid .viewer { aspect-ratio: 1 / 0.9; } }
 .qsep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; align-self: center; }
+.qgain.worse { color: var(--muted); }
+#quant-cross { margin-top: 30px; }

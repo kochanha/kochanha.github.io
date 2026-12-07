@@ -344,34 +344,66 @@ const METRIC = {
   overall: { higher: false, label: 'Overall', digits: { lightcity: 2, sk3d: 2 },
     note: { lightcity: 'Point map Overall, the mean of accuracy and completeness, in LightCity GT units ×100, lower is better. Point maps are never supervised.', sk3d: 'Point map Overall, the mean of accuracy and completeness, in mm, lower is better. Point maps are never supervised.' } },
 };
-function chart() {
-  const box = document.getElementById('quant-chart');
-  if (!box) return;
-  let ds = 'lightcity', metric = 'auc30';
+// main paper Tab. 2: cross-dataset generalization, [native UNIFORM, native MIXED, adapted MIXED]
+const CROSS_RESULTS = {
+  wildcity: {
+    auc30: { VGGT: [71.3, 62.6, 86.5], DA3: [95.1, 87.6, 93.8], 'VGGT-Ω': [86.0, 80.6, 94.3], 'π³': [96.2, 91.0, 93.1] },
+    overall: { VGGT: [0.57, 0.64, 0.31], DA3: [0.16, 0.24, 0.16], 'VGGT-Ω': [0.36, 0.41, 0.20], 'π³': [0.15, 0.21, 0.17] },
+  },
+  aachen: {
+    auc30: { VGGT: [86.2, 85.2, 86.4], DA3: [89.3, 83.0, 84.4], 'VGGT-Ω': [87.2, 67.0, 73.8], 'π³': [86.6, 84.9, 86.0] },
+    overall: { VGGT: [1.34, 1.28, 1.13], DA3: [1.21, 1.30, 1.28], 'VGGT-Ω': [0.89, 0.98, 0.97], 'π³': [1.00, 0.97, 0.99] },
+  },
+  co3d: {
+    auc30: { VGGT: [95.3, 45.8, 56.7], DA3: [95.1, 51.6, 67.9], 'VGGT-Ω': [95.4, 29.4, 48.1], 'π³': [96.2, 47.8, 55.1] },
+    overall: { VGGT: [1.63, 4.62, 3.58], DA3: [1.62, 3.97, 2.94], 'VGGT-Ω': [1.84, 5.10, 3.44], 'π³': [1.01, 3.53, 2.78] },
+  },
+  eth3d: {
+    auc30: { VGGT: [78.7, 33.3, 45.7], DA3: [79.0, 31.3, 53.9], 'VGGT-Ω': [92.7, 44.5, 59.9], 'π³': [82.0, 32.0, 44.7] },
+    overall: { VGGT: [0.333, 1.075, 0.808], DA3: [0.199, 1.119, 0.717], 'VGGT-Ω': [0.053, 0.681, 0.571], 'π³': [0.087, 0.635, 0.509] },
+  },
+  re10k: {
+    auc30: { VGGT: [74.2, 51.3, 55.8], DA3: [88.3, 59.6, 76.3], 'VGGT-Ω': [88.1, 60.7, 67.5], 'π³': [87.3, 55.3, 62.2] },
+    overall: { VGGT: [1.92, 2.36, 2.28], DA3: [1.17, 1.83, 1.50], 'VGGT-Ω': [1.35, 2.11, 1.94], 'π³': [1.17, 1.69, 1.63] },
+  },
+};
+const CROSS_UNIT = { wildcity: ['in metres', 2], aachen: ['×100 of the median scene depth', 2], co3d: ['×100 of the median scene depth', 2], eth3d: ['in metres', 3], re10k: ['×100 of the median scene depth', 2] };
+const CROSS_METRIC = {
+  auc30: { higher: true, label: 'AUC@30', digits: () => 1, note: () => 'Camera pose AUC@30 (×100), higher is better. UNIFORM is the same input without the illumination change.' },
+  overall: { higher: false, label: 'Overall', digits: (ds) => CROSS_UNIT[ds][1],
+    note: (ds) => `Point map Overall, the mean of accuracy and completeness, ${CROSS_UNIT[ds][0]}, lower is better.` },
+};
+function chart(rootId, data, metrics, ds, metric) {
+  const root = document.getElementById(rootId);
+  if (!root) return;
+  const box = root.querySelector('.quant-chart'), note = root.querySelector('.quant-note');
   function draw() {
-    const data = RESULTS[ds][metric], M = METRIC[metric];
-    const max = metric === 'auc30' ? 100 : Math.max(...Object.values(data).flat()) * 1.08;
+    const d = data[ds][metric], M = metrics[metric], dig = typeof M.digits === 'function' ? M.digits(ds) : M.digits[ds];
+    const max = metric === 'auc30' ? 100 : Math.max(...Object.values(d).flat()) * 1.08;
     box.innerHTML = '';
-    Object.entries(data).forEach(([name, [same, multi, ours]]) => {
+    Object.entries(d).forEach(([name, [same, multi, ours]]) => {
       const g = document.createElement('div'); g.className = 'qgroup';
-      const fmt = (x) => x.toFixed(M.digits[ds]);
+      const fmt = (x) => x.toFixed(dig);
       g.innerHTML = `<div class="qbars">
           <div class="qbar same" data-h="${same / max}"><span>${fmt(same)}</span></div>
           <div class="qbar multi" data-h="${multi / max}"><span>${fmt(multi)}</span></div>
           <div class="qbar ours" data-h="${ours / max}"><span>${fmt(ours)}</span></div>
         </div><div class="qname">${name}</div>`;
       const gl = document.createElement('div'); gl.className = 'qgain';
-      gl.textContent = M.higher ? `+${(ours - multi).toFixed(1)} vs. native MIXED` : `−${(100 * (multi - ours) / multi).toFixed(0)}% ${M.label} vs. native MIXED`;
+      const better = M.higher ? ours >= multi : ours <= multi;
+      if (M.higher) gl.textContent = `${ours >= multi ? '+' : '−'}${Math.abs(ours - multi).toFixed(1)} vs. native MIXED`;
+      else gl.textContent = `${better ? '−' : '+'}${Math.abs(100 * (multi - ours) / multi).toFixed(0)}% ${M.label} vs. native MIXED`;
+      if (!better) gl.classList.add('worse');
       g.appendChild(gl); box.appendChild(g);
     });
     requestAnimationFrame(() => box.querySelectorAll('.qbar').forEach((b) => (b.style.height = `${Math.max(2, 100 * b.dataset.h)}%`)));
-    document.getElementById('quant-note').textContent = M.note[ds];
+    note.textContent = typeof M.note === 'function' ? M.note(ds) : M.note[ds];
   }
-  document.querySelectorAll('.qtab').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.qtab').forEach((x) => x.classList.toggle('is-active', x === b)); ds = b.dataset.ds; draw();
+  root.querySelectorAll('.qtab').forEach((b) => b.addEventListener('click', () => {
+    root.querySelectorAll('.qtab').forEach((x) => x.classList.toggle('is-active', x === b)); ds = b.dataset.ds; draw();
   }));
-  document.querySelectorAll('.qm').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.qm').forEach((x) => x.classList.toggle('is-active', x === b)); metric = b.dataset.m; draw();
+  root.querySelectorAll('.qm').forEach((b) => b.addEventListener('click', () => {
+    root.querySelectorAll('.qm').forEach((x) => x.classList.toggle('is-active', x === b)); metric = b.dataset.m; draw();
   }));
   const ob = new IntersectionObserver((es) => { if (es[0].isIntersecting) { draw(); ob.disconnect(); } }, { threshold: 0.3 });
   ob.observe(box);
@@ -447,4 +479,4 @@ document.getElementById('copy-bib')?.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(document.getElementById('bib-text').textContent); e.currentTarget.innerHTML = '<i class="fas fa-check"></i> Copied'; } catch (err) { /* clipboard unavailable */ }
 });
 
-heroMorph(); relightPad(); lightcityStrip(); teaser(); chart(); crossGallery();
+heroMorph(); relightPad(); lightcityStrip(); teaser(); chart('quant', RESULTS, METRIC, 'lightcity', 'auc30'); chart('quant-cross', CROSS_RESULTS, CROSS_METRIC, 'wildcity', 'auc30'); crossGallery();
