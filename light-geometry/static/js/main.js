@@ -439,6 +439,8 @@ const CROSS_NOTE = {
   re10k: 'RealEstate10K. Four frames of an indoor walk, each relit to a different light.',
   wildcity: 'WildCity Scene49. Four views of one city block under different light.',
 };
+// one framing radius per scene (the fit of the default backbone), shared by every backbone tab so all of them show the scene at the same scale
+const CROSS_RAD = { aachen: 1.86, eth3d: 2.62, co3d: 3.36, re10k: 3.09, wildcity: 2.69 };
 const CROSS_PAN = { aachen: 0.17, eth3d: 0.15, co3d: 0.18, wildcity: 0.12 };
 function crossGallery() {
   const root = document.getElementById('cross-viewer');
@@ -486,7 +488,7 @@ function crossGallery() {
       v.el.querySelector('.viewer-metric').innerHTML = `pose AUC@30 <b>${a.auc30.toFixed(1)}</b>`;
     });
     r2.sort((x, y) => x - y);
-    const rad = Math.sqrt(r2[Math.floor(0.9 * (r2.length - 1))]);
+    const rad = CROSS_RAD[key] || Math.sqrt(r2[Math.floor(0.9 * (r2.length - 1))]);
     const dist = Math.max(2.0, rad / Math.tan(THREE.MathUtils.degToRad(19))), eye = viewBehindCams(meta.gt_cams, tg, dist);
     const pan = CROSS_PAN[key] || 0;   // screen-space pan (as a right-drag), in fractions of the view height; > 0 moves the scene down
     if (pan) {
