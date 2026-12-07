@@ -440,7 +440,7 @@ const CROSS_NOTE = {
   wildcity: 'WildCity Scene49. Four views of one city block under different light.',
 };
 // one framing radius per scene (the fit of the default backbone), shared by every backbone tab so all of them show the scene at the same scale
-const CROSS_RAD = { aachen: 1.86, eth3d: 2.62, co3d: 3.36, re10k: 3.09, wildcity: 2.69 };
+const CROSS_RAD = { aachen: 1.86, eth3d: 2.62, co3d: 2.5, re10k: 2.3, wildcity: 2.0 };
 const CROSS_PAN = { aachen: 0.17, eth3d: 0.15, co3d: 0.18, wildcity: 0.12 };
 function crossGallery() {
   const root = document.getElementById('cross-viewer');
