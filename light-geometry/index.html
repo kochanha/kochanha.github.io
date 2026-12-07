@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Light Shouldn't Distort Geometry</title>
+  <meta name="description" content="Light Shouldn't Distort Geometry in Feed-Forward 3D Reconstruction. Recovery hotspots and patch-attention adapters for illumination-robust camera pose, depth and point maps.">
+  <meta property="og:title" content="Light Shouldn't Distort Geometry in Feed-Forward 3D Reconstruction">
+  <meta property="og:description" content="Varying illumination breaks feed-forward 3D reconstruction. We find where it breaks and repair it with lightweight adapters.">
+  <meta property="og:image" content="./static/images/fig_teaser_1col.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%92%A1%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
+  <link rel="stylesheet" href="./static/css/style.css">
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+  <script>
+    (function () {
+      try { var t = localStorage.getItem('lsdg-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+
+<button class="theme-toggle" id="theme-toggle" aria-label="Toggle light and dark theme"><i class="fas fa-sun"></i></button>
+
+<!-- ============================== HERO ============================== -->
+<header class="hero" id="hero">
+  <canvas class="hero-morph" id="hero-morph" aria-hidden="true"></canvas>
+  <div class="hero-shade" aria-hidden="true"></div>
+  <div class="hero-inner">
+    <h1 class="hero-title">Light Shouldn't Distort Geometry in <span class="nw">Feed-Forward</span> 3D Reconstruction</h1>
+
+    <div class="authors">
+      <span class="author">Chanyoung Kim<sup>1</sup></span>
+      <span class="author">Donghyun Kim<sup>1,2</sup></span>
+      <span class="author">Yilin Xu<sup>1</sup></span>
+      <span class="author">Jooyoung Yoo<sup>1</sup></span>
+      <span class="author">Shengze Wang<sup>3</sup></span>
+      <span class="author">Joon-Seok Kim<sup>1</sup></span>
+      <span class="author">Youngjoong Kwon<sup>1</sup></span>
+    </div>
+    <div class="affils">
+      <span class="logo-tile"><sup>1</sup><img src="./static/images/logos/emory.svg" alt="Emory University"></span>
+      <span class="logo-tile"><sup>2</sup><img src="./static/images/logos/yonsei.png" alt="Yonsei University"></span>
+      <span class="logo-tile"><sup>3</sup><img src="./static/images/logos/nvidia_full.svg" alt="NVIDIA"></span>
+    </div>
+
+    <div class="actions">
+      <a class="btn is-disabled" href="#" aria-disabled="true"><i class="fas fa-file-pdf"></i> Paper <em>soon</em></a>
+      <a class="btn is-disabled" href="#" aria-disabled="true"><i class="fas fa-file-lines"></i> Supplementary <em>soon</em></a>
+      <a class="btn is-disabled" href="#" aria-disabled="true"><i class="ai ai-arxiv"></i> arXiv <em>soon</em></a>
+      <a class="btn is-disabled" href="#" aria-disabled="true"><i class="fab fa-github"></i> Code &amp; Weights <em>soon</em></a>
+    </div>
+
+  </div>
+  <div class="hero-legend" aria-label="Background: two photographs in different light, reconstructed by native VGGT-Omega and by ours">
+    <span class="hl-in"><img src="./static/images/teaser_input_0.jpg" alt="photo 1, dusk" class="dusk"><img src="./static/images/teaser_input_1.jpg" alt="photo 2, midday" class="noon"></span>
+    <i class="fas fa-arrow-right hl-arrow" aria-hidden="true"></i>
+    <span class="hl-tabs" id="hero-state">
+      <span class="st native is-on"><b></b>Native VGGT-Ω <em id="st-native"></em> · two palaces</span>
+      <span class="st ours"><b></b>Ours <em id="st-ours"></em> · one palace</span>
+    </span>
+  </div>
+  <a class="scroll-cue" href="#light" aria-label="Scroll down"><span></span></a>
+</header>
+
+<main>
+
+<!-- ============================== ILLUMINATION ============================== -->
+<section id="light" class="section">
+  <div class="section-head reveal">
+    <p class="kicker"><i class="fas fa-sun"></i> The setting</p>
+    <h2>Same scene, different cameras, different light</h2>
+    <p class="lede">Photos of one place are taken from different spots, on different days, at different hours. Every view comes with its own light,
+      yet the building is the same. A 3D model should recover one structure and the true cameras no matter how each view is lit.</p>
+  </div>
+
+  <div class="relight reveal" id="relight">
+    <div class="relight-stage">
+      <img class="relight-img is-on" src="./static/images/light/jm_0.jpg" alt="Jama Masjid, one of seven photographs">
+      <div class="relight-label"><span class="relight-dot"></span><span id="relight-name"></span></div>
+    </div>
+    <div class="relight-pad">
+      <p class="pad-title">Seven cameras, seven lights</p>
+      <svg class="map" id="relight-map" viewBox="0 0 100 80" role="img" aria-label="Top-down map of the camera positions around the church"></svg>
+      <div class="thumbs" id="relight-thumbs"></div>
+      <p class="pad-note">Seven real photographs of the Jama Masjid in Delhi, taken by different people with different cameras, from before dawn to night. The map shows the reconstructed courtyard and where each photographer stood. Hover or tap a photo or a camera.</p>
+    </div>
+  </div>
+
+  <div class="lc reveal" id="lc">
+    <div class="lc-head">
+      <div>
+        <h3>Eight views, two lighting regimes</h3>
+        <p>The same eight LightCity cameras rendered under one shared light (<span class="tag-same">UNIFORM</span>) and with a different light per view (<span class="tag-multi">MIXED</span>).</p>
+      </div>
+      <div class="seg" role="tablist">
+        <button class="seg-btn is-active" data-c="same">UNIFORM</button>
+        <button class="seg-btn" data-c="multi">MIXED</button>
+      </div>
+    </div>
+    <div class="lc-strip" id="lc-strip"></div>
+    <div class="lc-foot">
+      <div class="lc-stat"><span>Native VGGT, AUC@30 on the LightCity test set</span><b class="v-same">54.1</b><i class="fas fa-arrow-right"></i><b class="v-multi">21.4</b><em>pose accuracy under MIXED light</em></div>
+      <div class="lc-stat"><span>With our adapter</span><b class="v-ours">78.9</b><em>same frozen backbone, same MIXED inputs</em></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TL;DR ============================== -->
+<section id="tldr" class="section narrow">
+  <p class="kicker">TL;DR</p>
+  <p class="statement reveal">
+    When the light changes across views, feed-forward 3D models lose the scene's geometry.
+    We trace the failure to a few <span class="hl-hot">global attention layers</span> that stop finding cross-view correspondences,
+    and repair it with <span class="hl-ours">lightweight adapters</span> placed only there, keeping every backbone frozen.
+  </p>
+
+  <div class="cards">
+    <article class="card reveal">
+      <div class="card-icon"><i class="fas fa-magnifying-glass"></i></div>
+      <h3>Diagnose</h3>
+      <p>Paired runs with identical scenes, cameras and view order, differing only in lighting, isolate what illumination does to four backbones: VGGT, DA3, VGGT-&Omega; and &pi;<sup>3</sup>.</p>
+    </article>
+    <article class="card reveal">
+      <div class="card-icon hot"><i class="fas fa-fire"></i></div>
+      <h3>Localize</h3>
+      <p>Restoring the patch Q/K/V of a <em>single</em> global attention layer inside a model-specific <strong>recovery hotspot</strong> closes 76&ndash;88% of the pose accuracy gap on LightCity.</p>
+    </article>
+    <article class="card reveal">
+      <div class="card-icon ours"><i class="fas fa-wand-magic-sparkles"></i></div>
+      <h3>Repair</h3>
+      <p>Patch-attention adapters in the hotspot substantially narrow the pose gap on all four backbones, improve depth and point maps, and generalize to unseen datasets.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============================== INTERACTIVE TEASER ============================== -->
+<section id="teaser" class="section">
+  <div class="section-head reveal">
+    <p class="kicker">Interactive</p>
+    <h2>One palace, two lights</h2>
+    <p class="lede">Two Internet photographs of Schönborn Palace, one at dusk and one at midday.
+      Native VGGT-&Omega; builds two copies of the building with wrong cameras. With our adapter, the same frozen backbone recovers one coherent palace whose cameras match COLMAP.
+      Drag to orbit, scroll to zoom. Both views share one camera.</p>
+  </div>
+
+  <div class="teaser-grid reveal">
+    <div class="teaser-inputs">
+      <figure><img src="./static/images/teaser_input_0.jpg" alt="Schönborn Palace at dusk" loading="lazy"><figcaption>dusk</figcaption></figure>
+      <figure><img src="./static/images/teaser_input_1.jpg" alt="Schönborn Palace at midday" loading="lazy"><figcaption>midday</figcaption></figure>
+      <p class="inputs-label">Input images</p>
+    </div>
+    <div class="viewer-pair" id="teaser-viewer">
+      <div class="viewer native">
+        <div class="viewer-tag"><span class="dot"></span>Native VGGT-&Omega;</div>
+        <canvas></canvas>
+        <div class="viewer-metric" data-arm="native"></div>
+      </div>
+      <div class="viewer ours">
+        <div class="viewer-tag"><span class="dot"></span>VGGT-&Omega; + adapter (Ours)</div>
+        <canvas></canvas>
+        <div class="viewer-metric" data-arm="ours"></div>
+      </div>
+      <div class="viewer-legend">
+        <span><i class="cam gt"></i>COLMAP reference cameras</span>
+        <span><i class="cam native"></i>Native</span>
+        <span><i class="cam ours"></i>Ours</span>
+        <button class="chip" id="teaser-reset"><i class="fas fa-rotate-left"></i> Reset view</button>
+        <button class="chip" id="teaser-spin"><i class="fas fa-pause"></i> Auto-rotate</button>
+      </div>
+      <div class="viewer-loading" id="teaser-loading">Loading point clouds&hellip;</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== PROBLEM ============================== -->
+<section id="problem" class="section">
+  <div class="section-head reveal">
+    <p class="kicker">01 &middot; The problem</p>
+    <h2>Same scene, same cameras, different light</h2>
+    <p class="lede">We relight views while keeping the geometry, the camera trajectory and the view order fixed.
+      Under uniform illumination (<span class="tag-same">UNIFORM</span>) the backbones are accurate. When the views are lit differently (<span class="tag-multi">MIXED</span>), pose accuracy collapses on every backbone, and it falls further as more views are relit.</p>
+  </div>
+  <figure class="figure card-figure reveal">
+    <img src="./static/images/fig_problem.png" alt="Illumination variation degrades pose at fixed cameras" loading="lazy">
+    <figcaption><strong>Illumination variation degrades pose at fixed cameras.</strong> (a) UNIFORM and MIXED groups differ only in lighting. (b, c) AUC@30 and ATE of four backbones on LightCity diagnostic groups. (d) AUC@30 falls as more views are relit.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== DIAGNOSIS ============================== -->
+<section id="diagnosis" class="section">
+  <div class="section-head reveal">
+    <p class="kicker">02 &middot; Diagnosis</p>
+    <h2>Where does geometric invariance break?</h2>
+    <p class="lede">If lighting corrupts geometry at specific stages, restoring clean representations there should recover the prediction.
+      We copy one layer at a time from the UNIFORM run into the MIXED run.</p>
+  </div>
+
+  <div class="split reveal">
+    <figure class="figure card-figure">
+      <img src="./static/images/fig_swap_schematic.png" alt="Layer and component swaps from the UNIFORM run" loading="lazy">
+      <figcaption><strong>Swaps from the UNIFORM run show where pose can be recovered.</strong> We copy (a) one layer's residual update or (b) a single component (MLP or Q/K/V) of that layer from the UNIFORM run into the MIXED run.</figcaption>
+    </figure>
+    <div class="steps">
+      <div class="step"><span class="n">A</span><div><h4>A narrow band of layers matters</h4><p>A single swap inside a narrow band reverses most of the degradation, while swaps elsewhere barely help or even hurt. We call this band the <span class="hl-hot">recovery hotspot</span>. Its location differs between models.</p></div></div>
+      <div class="step"><span class="n">B</span><div><h4>Patch tokens, not camera tokens</h4><p>Camera tokens predict the poses, yet restoring their Q/K/V does almost nothing. Restoring the <em>image-patch</em> Q/K/V of one hotspot global attention layer closes <strong>76&ndash;88%</strong> of the pose gap.</p></div></div>
+      <div class="step"><span class="n">C</span><div><h4>Attention loses correspondences</h4><p>Under mixed light, global attention moves weight away from true cross-view correspondences, so the model no longer sees one consistent 3D structure.</p></div></div>
+    </div>
+  </div>
+
+  <figure class="figure card-figure reveal">
+    <img src="./static/images/fig_diagnosis_bc.png" alt="Patch Q/K/V restoration closes most of the pose gap at recovery hotspots" loading="lazy">
+    <figcaption><strong>Single patch Q/K/V restoration closes most of the pose gap at model-specific recovery hotspots.</strong> (a) Pose gap recovered by layer and patch Q/K/V swaps on LightCity, from 0% (native MIXED) to 100% (native UNIFORM). Shading marks the recovery hotspot, triangles mark the global attention layers that carry adapters. (b) Patch Q/K/V restoration recovers most of the gap, MLP swaps help slightly, and camera and register tokens have little effect. Frame attention layers recover much less than global ones.</figcaption>
+  </figure>
+
+  <figure class="figure card-figure narrow-figure reveal">
+    <img src="./static/images/fig_attention_native.png" alt="Mixed illumination distracts global attention from correspondences" loading="lazy">
+    <figcaption><strong>Mixed illumination distracts global attention from true correspondences.</strong> Compared to UNIFORM, MIXED reduces the share of attention reaching sparse SfM correspondence neighborhoods across layers on LightCity. Higher values mean more attention loss.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== METHOD ============================== -->
+<section id="method" class="section">
+  <div class="section-head reveal">
+    <p class="kicker">03 &middot; Method</p>
+    <h2>Patch-attention adapters in the hotspot</h2>
+    <p class="lede">The backbone stays frozen. Only the global attention layers inside the recovery hotspot receive small adapters that add a residual to the patch Q, K and V.
+      The UNIFORM run of the frozen backbone is the teacher and the MIXED run is the student. At inference the adapted model takes mixed-illumination inputs directly, with no extra priors.</p>
+  </div>
+  <figure class="figure card-figure reveal">
+    <img src="./static/images/fig_method.png" alt="Patch-attention adapters" loading="lazy">
+    <figcaption><strong>Patch-attention adapters.</strong> (a) Only global attention layers in the recovery hotspot (yellow) carry trainable adapters (red), which match the teacher's patch Q/K/V and predict the GT poses and depth. (b) In an adapted layer, the adapter adds a residual to the patch Q, K and V.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== RESULTS ============================== -->
+<section id="results" class="section">
+  <div class="section-head reveal">
+    <p class="kicker">04 &middot; Results</p>
+    <h2>Pose accuracy comes back</h2>
+    <p class="lede">AUC@30 (&times;100, higher is better) of the four frozen backbones. Adapted MIXED approaches, and often exceeds, the native UNIFORM accuracy.</p>
+  </div>
+
+  <div class="quant reveal" id="quant">
+    <div class="quant-tabs" role="tablist">
+      <button class="qtab is-active" data-ds="lightcity" role="tab">LightCity</button>
+      <button class="qtab" data-ds="sk3d" role="tab">SK3D</button>
+      <div class="qmetric">
+        <button class="qm is-active" data-m="auc30">AUC@30 &uarr;</button>
+        <button class="qm" data-m="ate">ATE &darr;</button>
+      </div>
+    </div>
+    <div class="quant-chart" id="quant-chart"></div>
+    <div class="quant-legend">
+      <span><i class="sw same"></i>Native &middot; UNIFORM</span>
+      <span><i class="sw multi"></i>Native &middot; MIXED</span>
+      <span><i class="sw ours"></i>Adapted &middot; MIXED</span>
+    </div>
+    <p class="quant-note" id="quant-note"></p>
+  </div>
+
+  <div class="split even reveal">
+    <figure class="figure card-figure">
+      <img src="./static/images/fig_position.png" alt="Comparison of adaptation strategies" loading="lazy">
+      <figcaption><strong>Where to adapt.</strong> Adapting only the recovery hotspot outperforms other placements (Early, Late, All Sites) and rivals full fine-tuning in AUC@30 on LightCity. Dashed lines are native UNIFORM.</figcaption>
+    </figure>
+    <figure class="figure card-figure">
+      <img src="./static/images/fig_attn_epipolar_wide_multi.png" alt="Attention-selected matches become more epipolar-consistent" loading="lazy">
+      <figcaption><strong>Better matches.</strong> Distance of each query patch's top-attended target patch to its epipolar line under the GT fundamental matrix, per global attention layer on LightCity. Lower is better. Green marks where adapted MIXED beats native MIXED.</figcaption>
+    </figure>
+  </div>
+
+  <figure class="figure card-figure reveal">
+    <img src="./static/images/fig_attention.png" alt="Adapters bring attention back to correspondences" loading="lazy">
+    <figcaption><strong>Adapters bring attention back to correspondences.</strong> (a) Attention loss near SfM correspondences relative to native UNIFORM decreases through the recovery hotspot after adaptation. (b) White boxes mark a query patch and its correspondence. Attention fades under native MIXED and returns after adaptation.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== GALLERY ============================== -->
+<section id="gallery" class="section">
+  <div class="section-head reveal">
+    <p class="kicker">05 &middot; Generalization</p>
+    <h2>Beyond the training data</h2>
+    <p class="lede">The frozen adapters transfer to datasets never seen during adapter training, from real day&ndash;night captures to relit object and indoor sequences.
+      Each panel compares native and adapted point maps with predicted cameras (colored) and reference cameras (black).</p>
+  </div>
+
+  <div class="gallery reveal" id="gallery-tabs">
+    <div class="gtabs" role="tablist">
+      <button class="gtab is-active" data-v="aachen_grid">Aachen Day-Night</button>
+      <button class="gtab" data-v="eth3d_grid">ETH3D</button>
+      <button class="gtab" data-v="co3d_grid">CO3Dv2</button>
+      <button class="gtab" data-v="re10k_grid">RealEstate10K</button>
+      <button class="gtab" data-v="25_wc_Scene49">WildCity</button>
+    </div>
+    <div class="gvideo">
+      <video id="gallery-video" src="./static/videos/aachen_grid.mp4" poster="./static/videos/aachen_grid.jpg" autoplay muted loop playsinline preload="metadata"></video>
+    </div>
+    <p class="gcaption" id="gallery-caption"></p>
+  </div>
+</section>
+
+<!-- ============================== BIBTEX ============================== -->
+<section id="bibtex" class="section narrow">
+  <div class="section-head reveal">
+    <p class="kicker">Citation</p>
+    <h2>BibTeX</h2>
+  </div>
+  <div class="bib reveal">
+    <button class="copy" id="copy-bib" aria-label="Copy BibTeX"><i class="far fa-copy"></i> Copy</button>
+<pre id="bib-text">@article{kim2026light,
+  title   = {Light Shouldn't Distort Geometry in Feed-Forward 3D Reconstruction},
+  author  = {Kim, Chanyoung and Kim, Donghyun and Xu, Yilin and Yoo, Jooyoung and
+             Wang, Shengze and Kim, Joon-Seok and Kwon, Youngjoong},
+  year    = {2026}
+}</pre>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <p>Website template inspired by <a href="https://dannyboy0103.github.io/delaunay-canopy/">Delaunay Canopy</a>. Teaser photographs from Wikimedia Commons via MegaScenes.</p>
+  <p class="credits">Jama Masjid photographs from Wikimedia Commons via MegaScenes: <a href="https://commons.wikimedia.org/wiki/File:Jama_Masjid,_Delhi3.jpg">1</a> Aamir7890 (CC BY-SA 3.0), <a href="https://commons.wikimedia.org/wiki/File:Jama_Masjid,_Delhi_2.jpg">2</a> GXR441 (CC BY-SA 4.0), <a href="https://commons.wikimedia.org/wiki/File:Delhi_Mosque_(32549748).jpg">3</a> Steve Evans from Citizen of the World (CC BY 2.0), <a href="https://commons.wikimedia.org/wiki/File:Jama_Masjid,_Delhi9.jpg">4</a> Aamir7890 (CC BY-SA 3.0), <a href="https://commons.wikimedia.org/wiki/File:Jama_masjid_eve.jpg">5</a> Akhyar08 (CC BY-SA 4.0), <a href="https://commons.wikimedia.org/wiki/File:Jama_Masjid_evening.jpg">6</a> Nidhish 98 (CC BY-SA 4.0), <a href="https://commons.wikimedia.org/wiki/File:Jama_Masjid_Delhi_India.joeg.jpg">7</a> Hamza Ali (CC BY-SA 4.0).</p>
+</footer>
+
+<script type="module" src="./static/js/main.js"></script>
+</body>
+</html>
