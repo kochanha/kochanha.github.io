@@ -32,6 +32,9 @@ function loadPly(url) {
   if (!plyCache[url]) plyCache[url] = new Promise((res, rej) => new PLYLoader().load(url, res, undefined, rej));
   return plyCache[url];
 }
+// Lift dark scenes for display only: gamma lift plus a small gain on the stored sRGB colours.
+const LIFT = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) t[i] = Math.min(1, 1.12 * Math.pow(i / 255, 0.72)); return t; })();
+function brighten(rgb) { const o = new Float32Array(rgb.length); for (let i = 0; i < rgb.length; i++) o[i] = LIFT[rgb[i]]; return o; }
 function pointsFrom(geo, size) {
   const mat = new THREE.PointsMaterial({ size, vertexColors: true, sizeAttenuation: true });
   return new THREE.Points(geo, mat);
@@ -450,8 +453,8 @@ function crossGallery() {
       const pos = new Float32Array(buf, a.off, a.n * 3), rgb = new Uint8Array(buf, a.off + a.n * 12, a.n * 3);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true));
-      v.scene.add(pointsFrom(g, 0.03));
+      g.setAttribute('color', new THREE.BufferAttribute(brighten(rgb), 3));
+      v.scene.add(pointsFrom(g, 0.045));
       v.gt = meta.gt_cams.map((T, i) => camRig(T, { color: gtHex(), size, aspect: aspect[i], mats: v.mats, width: 1.8 }));
       const pr = a.cams.map((T, i) => camRig(T, { color: COL[v.arm], size, aspect: aspect[i], tex: tex[i], mats: v.mats, width: 2.4 }));
       [...v.gt, ...pr].forEach((r) => v.scene.add(r));
@@ -468,9 +471,9 @@ function crossGallery() {
   }
   document.querySelectorAll('#cross-tabs .gtab').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('#cross-tabs .gtab').forEach((x) => x.classList.toggle('is-active', x === b));
-    show(b.dataset.k, null);
+    ob.disconnect(); show(b.dataset.k, null);
   }));
-  const ob = new IntersectionObserver((es) => { if (es[0].isIntersecting) { show('aachen', null); ob.disconnect(); } }, { rootMargin: '300px' });
+  const ob = new IntersectionObserver((es) => { if (es[0].isIntersecting) { ob.disconnect(); if (token === 0) show('aachen', null); } }, { rootMargin: '300px' });
   ob.observe(root);
 }
 
