@@ -306,8 +306,8 @@ async function teaser() {
   await Promise.all(pv.views.map(async (v) => {
     const geo = await loadPly(`./static/models/teaser_${v.arm}.ply`);
     v.scene.add(pointsFrom(geo, 0.011));
-    v.gt = meta.cams.gt.map((T) => camRig(T, { color: gtHex(), size: 0.4, mats: v.mats, width: 2.2 }));
-    const pr = meta.cams[v.arm].map((T, i) => camRig(T, { color: COL[v.arm], size: 0.4, mats: v.mats, tex: tex[i], width: 3 }));
+    v.gt = meta.cams.gt.map((T) => camRig(T, { color: gtHex(), size: 0.24, mats: v.mats, width: 1.8 }));
+    const pr = meta.cams[v.arm].map((T, i) => camRig(T, { color: COL[v.arm], size: 0.24, mats: v.mats, tex: tex[i], width: 2.4 }));
     [...v.gt, ...pr].forEach((r) => v.scene.add(r));
     v.scene.add(errLinks(pr, v.gt, COL[v.arm], v.mats));
     const m = meta.metrics[v.arm];
@@ -404,7 +404,7 @@ function crossGallery() {
     modelBox.querySelectorAll('.mtab').forEach((b) => b.addEventListener('click', () => show(cur.key, b.dataset.m)));
     inBox.innerHTML = meta.inputs.map((im, i) => `<img src="./static/images/cross/${im.file}" alt="${meta.title} input view ${i + 1}">`).join('');
     pv.clear();
-    const aspect = meta.inputs.map((im) => im.w / im.h), size = Math.min(0.26, Math.max(0.14, meta.cam_size * 1.2));
+    const aspect = meta.inputs.map((im) => im.w / im.h), size = Math.min(0.15, Math.max(0.09, meta.cam_size * 0.7));
     pv.views.forEach((v) => {
       const a = meta.arms.find((x) => x.model === model && x.kind === v.arm);
       const pos = new Float32Array(buf, a.off, a.n * 3), rgb = new Uint8Array(buf, a.off + a.n * 12, a.n * 3);
@@ -412,8 +412,8 @@ function crossGallery() {
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true));
       v.scene.add(pointsFrom(g, 0.03));
-      v.gt = meta.gt_cams.map((T, i) => camRig(T, { color: gtHex(), size, aspect: aspect[i], mats: v.mats, width: 2.2 }));
-      const pr = a.cams.map((T, i) => camRig(T, { color: COL[v.arm], size, aspect: aspect[i], tex: tex[i], mats: v.mats, width: 3 }));
+      v.gt = meta.gt_cams.map((T, i) => camRig(T, { color: gtHex(), size, aspect: aspect[i], mats: v.mats, width: 1.8 }));
+      const pr = a.cams.map((T, i) => camRig(T, { color: COL[v.arm], size, aspect: aspect[i], tex: tex[i], mats: v.mats, width: 2.4 }));
       [...v.gt, ...pr].forEach((r) => v.scene.add(r));
       v.scene.add(errLinks(pr, v.gt, COL[v.arm], v.mats));
       v.el.querySelector('.viewer-tag span.t').textContent = v.arm === 'native' ? `Native ${MODEL_NAME[model]}` : `${MODEL_NAME[model]} + adapter (Ours)`;
