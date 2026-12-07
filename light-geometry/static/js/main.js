@@ -1,7 +1,6 @@
 // Light Shouldn't Distort Geometry: project page logic (theme, reveal, 3D viewers, charts, gallery).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -27,10 +26,21 @@ const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersec
 document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 
 /* ---------------- shared loaders ---------------- */
-const plyCache = {};
-function loadPly(url) {
-  if (!plyCache[url]) plyCache[url] = new Promise((res, rej) => new PLYLoader().load(url, res, undefined, rej));
-  return plyCache[url];
+// Quantised point blocks written by pack_points.py: positions are uint16 over [lo, hi], byte-shuffled per axis, colours planar.
+const getBuf = (url) => fetch(url).then((r) => r.arrayBuffer());
+const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 800));
+function decPos(buf, off, n, lo, hi) {
+  const u = new Uint8Array(buf, off, 6 * n), p = new Float32Array(3 * n);
+  for (let a = 0; a < 3; a++) {
+    const s = (hi[a] - lo[a]) / 65535, l = lo[a], h0 = a * n, l0 = 3 * n + a * n;
+    for (let i = 0; i < n; i++) p[3 * i + a] = l + ((u[h0 + i] << 8) | u[l0 + i]) * s;
+  }
+  return p;
+}
+function decRgb(buf, off, n) {
+  const u = new Uint8Array(buf, off, 3 * n), c = new Uint8Array(3 * n);
+  for (let i = 0; i < n; i++) { c[3 * i] = u[i]; c[3 * i + 1] = u[n + i]; c[3 * i + 2] = u[2 * n + i]; }
+  return c;
 }
 // Lift dark scenes for display only: gamma lift plus a small gain on the stored sRGB colours.
 const LIFT = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) t[i] = Math.min(1, 1.12 * Math.pow(i / 255, 0.72)); return t; })();
@@ -55,11 +65,11 @@ async function heroMorph() {
   if (!canvas) return;
   const [meta, buf] = await Promise.all([
     fetch('./static/models/hero_morph.json').then((r) => r.json()),
-    fetch('./static/models/hero_morph.bin').then((r) => r.arrayBuffer()),
+    getBuf('./static/models/hero_morph.q'),
   ]);
-  const n = meta.n;
-  const a0 = new Float32Array(buf, 0, n * 3), a1 = new Float32Array(buf, n * 12, n * 3);
-  const rgb = new Uint8Array(buf, n * 24, n * 3), vid = new Uint8Array(buf, n * 27, n);
+  const n = meta.n, q = meta.q;
+  const a0 = decPos(buf, q.a0.off, n, q.a0.lo, q.a0.hi), a1 = decPos(buf, q.a1.off, n, q.a1.lo, q.a1.hi);
+  const rgb = decRgb(buf, q.rgb, n), vid = new Uint8Array(buf, q.vid, n);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(a1, 3));
   geo.setAttribute('a0', new THREE.BufferAttribute(a0, 3));
@@ -302,12 +312,15 @@ async function teaser() {
   const pv = pairViewer(root);
   wireButtons(pv, 'teaser-reset', 'teaser-spin');
   pv.setHome(new THREE.Vector3(3.54, -3.48, 1.57), new THREE.Vector3(0, -1.0, 0));
-  const [meta, tex] = await Promise.all([
+  const [meta, tex, bufs] = await Promise.all([
     fetch('./static/models/teaser_cams.json').then((r) => r.json()),
     Promise.all([0, 1].map((i) => loadTex(`./static/images/teaser_input_${i}.jpg`))),
+    Promise.all(pv.views.map((v) => getBuf(`./static/models/teaser_${v.arm}.q`))),
   ]);
-  await Promise.all(pv.views.map(async (v) => {
-    const geo = await loadPly(`./static/models/teaser_${v.arm}.ply`);
+  pv.views.forEach((v, k) => {
+    const P = meta.pts[v.arm], buf = bufs[k], geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(decPos(buf, 0, P.n, P.lo, P.hi), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(decRgb(buf, 6 * P.n, P.n), 3, true));
     v.scene.add(pointsFrom(geo, 0.011));
     v.gt = meta.cams.gt.map((T) => camRig(T, { color: gtHex(), size: 0.24, mats: v.mats, width: 1.8 }));
     const pr = meta.cams[v.arm].map((T, i) => camRig(T, { color: COL[v.arm], size: 0.24, mats: v.mats, tex: tex[i], width: 2.4 }));
@@ -315,7 +328,7 @@ async function teaser() {
     v.scene.add(errLinks(pr, v.gt, COL[v.arm], v.mats));
     const m = meta.metrics[v.arm];
     v.el.querySelector('.viewer-metric').innerHTML = `rot. err <b>${m.rot.toFixed(1)}&deg;</b> &middot; trans. err <b>${m.trans.toFixed(1)}&deg;</b>`;
-  }));
+  });
   const tg = new THREE.Vector3(0, -0.9, 0.1);
   pv.setHome(viewBehindCams(meta.cams.gt, tg, 4.3, 0.42, 0.6), tg);
   pv.resize();
@@ -429,19 +442,19 @@ function crossGallery() {
   const cache = {}, loading = document.getElementById('cross-loading');
   const modelBox = document.getElementById('cross-models'), inBox = document.getElementById('cross-inputs');
   let cur = { key: null, model: null }, token = 0;
+  // scene metadata + input textures per scene, point clouds per (scene, model) so a click loads only what it shows
   const get = (key) => cache[key] || (cache[key] = (async () => {
     const meta = await (await fetch(`./static/models/cross/${key}.json`)).json();
-    const [buf, tex] = await Promise.all([
-      fetch(`./static/models/cross/${key}.bin`).then((r) => r.arrayBuffer()),
-      Promise.all(meta.inputs.map((im) => loadTex(`./static/images/cross/${im.file}`))),
-    ]);
-    return { meta, buf, tex };
+    const tex = await Promise.all(meta.inputs.map((im) => loadTex(`./static/images/cross/${im.file}`)));
+    return { meta, tex };
   })());
+  const getPts = (key, model) => cache[key + '/' + model] || (cache[key + '/' + model] = getBuf(`./static/models/cross/${key}_${model}.q`));
   async function show(key, model) {
     const my = ++token; loading.classList.remove('done');
-    const { meta, buf, tex } = await get(key);
-    if (my !== token) return;
+    const { meta, tex } = await get(key);
     model = meta.models.includes(model) ? model : meta.models[0];
+    const buf = await getPts(key, model);
+    if (my !== token) return;
     cur = { key, model };
     modelBox.innerHTML = meta.models.map((m) => `<button class="mtab${m === model ? ' is-active' : ''}" data-m="${m}">${MODEL_NAME[m]}</button>`).join('');
     modelBox.querySelectorAll('.mtab').forEach((b) => b.addEventListener('click', () => show(cur.key, b.dataset.m)));
@@ -450,7 +463,7 @@ function crossGallery() {
     const aspect = meta.inputs.map((im) => im.w / im.h), size = Math.min(0.15, Math.max(0.09, meta.cam_size * 0.7));
     pv.views.forEach((v) => {
       const a = meta.arms.find((x) => x.model === model && x.kind === v.arm);
-      const pos = new Float32Array(buf, a.off, a.n * 3), rgb = new Uint8Array(buf, a.off + a.n * 12, a.n * 3);
+      const pos = decPos(buf, a.pos, a.n, a.lo, a.hi), rgb = decRgb(buf, a.rgb, a.n);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(brighten(rgb), 3));
@@ -468,12 +481,13 @@ function crossGallery() {
     pv.resize();
     document.getElementById('cross-caption').textContent = CROSS_NOTE[key];
     loading.classList.add('done');
+    idle(() => meta.models.forEach((m) => getPts(key, m)));   // warm the other models of this scene
   }
   document.querySelectorAll('#cross-tabs .gtab').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('#cross-tabs .gtab').forEach((x) => x.classList.toggle('is-active', x === b));
     ob.disconnect(); show(b.dataset.k, null);
   }));
-  const ob = new IntersectionObserver((es) => { if (es[0].isIntersecting) { ob.disconnect(); if (token === 0) show('aachen', null); } }, { rootMargin: '300px' });
+  const ob = new IntersectionObserver((es) => { if (es[0].isIntersecting) { ob.disconnect(); heroReady.then(() => { if (token === 0) show('aachen', null); }); } }, { rootMargin: '1200px' });
   ob.observe(root);
 }
 
@@ -482,4 +496,6 @@ document.getElementById('copy-bib')?.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(document.getElementById('bib-text').textContent); e.currentTarget.innerHTML = '<i class="fas fa-check"></i> Copied'; } catch (err) { /* clipboard unavailable */ }
 });
 
-heroMorph(); relightPad(); lightcityStrip(); teaser(); chart('quant', RESULTS, METRIC, 'lightcity', 'auc30'); chart('quant-cross', CROSS_RESULTS, CROSS_METRIC, 'wildcity', 'auc30'); crossGallery();
+// hero first; the teaser and the gallery start once the hero cloud is in, so they do not compete for bandwidth
+const heroReady = heroMorph().catch(() => {});
+relightPad(); lightcityStrip(); heroReady.then(() => teaser()); chart('quant', RESULTS, METRIC, 'lightcity', 'auc30'); chart('quant-cross', CROSS_RESULTS, CROSS_METRIC, 'wildcity', 'auc30'); crossGallery();
