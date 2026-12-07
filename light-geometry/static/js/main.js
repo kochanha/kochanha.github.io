@@ -42,9 +42,14 @@ function decRgb(buf, off, n) {
   for (let i = 0; i < n; i++) { c[3 * i] = u[i]; c[3 * i + 1] = u[n + i]; c[3 * i + 2] = u[2 * n + i]; }
   return c;
 }
-// Lift dark scenes for display only: gamma lift plus a small gain on the stored sRGB colours.
-const LIFT = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) t[i] = Math.min(1, 1.12 * Math.pow(i / 255, 0.72)); return t; })();
-function brighten(rgb) { const o = new Float32Array(rgb.length); for (let i = 0; i < rgb.length; i++) o[i] = LIFT[rgb[i]]; return o; }
+// Stored colours are sRGB. three.js treats vertex colours as linear and re-encodes to sRGB on output, which washes them out,
+// so decode to linear first: the screen then shows the stored colours unchanged, as in the paper figures.
+const SRGB2LIN = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; t[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); } return t; })();
+function linColors(rgb) { const o = new Float32Array(rgb.length); for (let i = 0; i < rgb.length; i++) o[i] = SRGB2LIN[rgb[i]]; return o; }
+// fixed on-screen dot size (pixels), independent of depth, like the paper renderer
+function pointsPx(geo, px) {
+  return new THREE.Points(geo, new THREE.PointsMaterial({ size: px * Math.min(2, window.devicePixelRatio), vertexColors: true, sizeAttenuation: false }));
+}
 function pointsFrom(geo, size) {
   const mat = new THREE.PointsMaterial({ size, vertexColors: true, sizeAttenuation: true });
   return new THREE.Points(geo, mat);
@@ -320,7 +325,7 @@ async function teaser() {
   pv.views.forEach((v, k) => {
     const P = meta.pts[v.arm], buf = bufs[k], geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(decPos(buf, 0, P.n, P.lo, P.hi), 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(decRgb(buf, 6 * P.n, P.n), 3, true));
+    geo.setAttribute('color', new THREE.BufferAttribute(linColors(decRgb(buf, 6 * P.n, P.n)), 3));
     v.scene.add(pointsFrom(geo, 0.011));
     v.gt = meta.cams.gt.map((T) => camRig(T, { color: gtHex(), size: 0.24, mats: v.mats, width: 1.8 }));
     const pr = meta.cams[v.arm].map((T, i) => camRig(T, { color: COL[v.arm], size: 0.24, mats: v.mats, tex: tex[i], width: 2.4 }));
@@ -461,13 +466,17 @@ function crossGallery() {
     inBox.innerHTML = meta.inputs.map((im, i) => `<figure><img src="./static/images/cross/${im.file}" alt="${meta.title} input view ${i + 1}"><figcaption>view ${i + 1}</figcaption></figure>`).join('') + '<p class="inputs-label">Input images</p>';
     pv.clear();
     const aspect = meta.inputs.map((im) => im.w / im.h), size = Math.min(0.15, Math.max(0.09, meta.cam_size * 0.7));
+    const cm = new THREE.Vector3(); meta.gt_cams.forEach((T) => cm.add(new THREE.Vector3(T[0][3], T[1][3], T[2][3]))); cm.divideScalar(meta.gt_cams.length);
+    const tg = cm.multiplyScalar(0.4);   // between the scene centre and the cameras
+    const r2 = [];   // squared distances of both arms' points from the target, to frame the whole reconstruction
     pv.views.forEach((v) => {
       const a = meta.arms.find((x) => x.model === model && x.kind === v.arm);
       const pos = decPos(buf, a.pos, a.n, a.lo, a.hi), rgb = decRgb(buf, a.rgb, a.n);
+      for (let i = 0; i < a.n; i += 7) { const dx = pos[3 * i] - tg.x, dy = pos[3 * i + 1] - tg.y, dz = pos[3 * i + 2] - tg.z; r2.push(dx * dx + dy * dy + dz * dz); }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(brighten(rgb), 3));
-      v.scene.add(pointsFrom(g, 0.065));
+      g.setAttribute('color', new THREE.BufferAttribute(linColors(rgb), 3));
+      v.scene.add(pointsPx(g, 3));
       v.gt = meta.gt_cams.map((T, i) => camRig(T, { color: gtHex(), size, aspect: aspect[i], mats: v.mats, width: 1.8 }));
       const pr = a.cams.map((T, i) => camRig(T, { color: COL[v.arm], size, aspect: aspect[i], tex: tex[i], mats: v.mats, width: 2.4 }));
       [...v.gt, ...pr].forEach((r) => v.scene.add(r));
@@ -475,9 +484,9 @@ function crossGallery() {
       v.el.querySelector('.viewer-tag span.t').textContent = v.arm === 'native' ? `Native ${MODEL_NAME[model]}` : `${MODEL_NAME[model]} + adapter (Ours)`;
       v.el.querySelector('.viewer-metric').innerHTML = `pose AUC@30 <b>${a.auc30.toFixed(1)}</b>`;
     });
-    const cm = new THREE.Vector3(); meta.gt_cams.forEach((T) => cm.add(new THREE.Vector3(T[0][3], T[1][3], T[2][3]))); cm.divideScalar(meta.gt_cams.length);
-    const tg = cm.multiplyScalar(0.4);   // between the scene centre and the cameras
-    pv.setHome(viewBehindCams(meta.gt_cams, tg, 4.2), tg);
+    r2.sort((x, y) => x - y);
+    const rad = Math.sqrt(r2[Math.floor(0.9 * (r2.length - 1))]);
+    pv.setHome(viewBehindCams(meta.gt_cams, tg, Math.max(2.0, rad / Math.tan(THREE.MathUtils.degToRad(19)))), tg);
     pv.resize();
     document.getElementById('cross-caption').textContent = CROSS_NOTE[key];
     loading.classList.add('done');
