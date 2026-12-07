@@ -454,7 +454,7 @@ function crossGallery() {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(brighten(rgb), 3));
-      v.scene.add(pointsFrom(g, 0.045));
+      v.scene.add(pointsFrom(g, 0.065));
       v.gt = meta.gt_cams.map((T, i) => camRig(T, { color: gtHex(), size, aspect: aspect[i], mats: v.mats, width: 1.8 }));
       const pr = a.cams.map((T, i) => camRig(T, { color: COL[v.arm], size, aspect: aspect[i], tex: tex[i], mats: v.mats, width: 2.4 }));
       [...v.gt, ...pr].forEach((r) => v.scene.add(r));
