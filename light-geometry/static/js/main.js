@@ -320,44 +320,52 @@ async function teaser() {
 }
 
 /* ---------------- quantitative chart (main Tab. 1) ---------------- */
-const RESULTS = {
+const RESULTS = {   // main paper Tab. 1 (pose) and Tab. 3 (depth, point map): [native UNIFORM, native MIXED, adapted MIXED]
   lightcity: {
     auc30: { VGGT: [54.1, 21.4, 78.9], DA3: [87.2, 39.1, 82.6], 'VGGT-Ω': [85.2, 63.2, 85.0], 'π³': [65.5, 40.9, 81.0] },
     ate: { VGGT: [108.3, 214.5, 62.5], DA3: [27.2, 154.7, 57.0], 'VGGT-Ω': [31.2, 96.7, 45.4], 'π³': [77.7, 143.0, 54.9] },
+    absrel: { VGGT: [0.102, 0.119, 0.055], DA3: [0.034, 0.057, 0.038], 'VGGT-Ω': [0.052, 0.056, 0.045], 'π³': [0.072, 0.073, 0.046] },
+    overall: { VGGT: [8.32, 10.93, 4.53], DA3: [3.80, 9.35, 3.58], 'VGGT-Ω': [4.36, 6.68, 3.90], 'π³': [5.90, 8.52, 4.24] },
   },
   sk3d: {
     auc30: { VGGT: [94.8, 79.0, 98.1], DA3: [97.3, 60.8, 97.5], 'VGGT-Ω': [96.1, 73.7, 97.9], 'π³': [93.9, 55.0, 97.2] },
     ate: { VGGT: [0.35, 2.31, 0.25], DA3: [0.27, 4.67, 0.46], 'VGGT-Ω': [0.26, 3.78, 0.26], 'π³': [0.42, 5.61, 0.30] },
+    absrel: { VGGT: [0.0085, 0.0113, 0.0051], DA3: [0.0092, 0.0183, 0.0050], 'VGGT-Ω': [0.0082, 0.0141, 0.0063], 'π³': [0.0096, 0.0170, 0.0054] },
+    overall: { VGGT: [1.70, 2.90, 1.50], DA3: [1.85, 5.98, 1.51], 'VGGT-Ω': [1.85, 4.51, 1.67], 'π³': [1.85, 4.44, 1.63] },
   },
 };
-const NOTE = {
-  auc30: 'AUC@30 (×100) of camera poses on the test sets, higher is better.',
-  ate: { lightcity: 'ATE in LightCity GT units ×100, lower is better.', sk3d: 'ATE in SK3D GT units ×100, lower is better.' },
+const METRIC = {
+  auc30: { higher: true, label: 'AUC@30', digits: { lightcity: 1, sk3d: 1 },
+    note: { lightcity: 'Camera pose AUC@30 (×100), higher is better.', sk3d: 'Camera pose AUC@30 (×100), higher is better.' } },
+  ate: { higher: false, label: 'ATE', digits: { lightcity: 1, sk3d: 2 },
+    note: { lightcity: 'Camera pose ATE in LightCity GT units ×100, lower is better.', sk3d: 'Camera pose ATE in SK3D GT units ×100, lower is better.' } },
+  absrel: { higher: false, label: 'AbsRel', digits: { lightcity: 3, sk3d: 4 },
+    note: { lightcity: 'Depth AbsRel after per-group scale alignment, lower is better. Depth is never supervised on LightCity.', sk3d: 'Depth AbsRel after per-group scale alignment, lower is better.' } },
+  overall: { higher: false, label: 'Overall', digits: { lightcity: 2, sk3d: 2 },
+    note: { lightcity: 'Point map Overall, the mean of accuracy and completeness, in LightCity GT units ×100, lower is better. Point maps are never supervised.', sk3d: 'Point map Overall, the mean of accuracy and completeness, in mm, lower is better. Point maps are never supervised.' } },
 };
 function chart() {
   const box = document.getElementById('quant-chart');
   if (!box) return;
   let ds = 'lightcity', metric = 'auc30';
   function draw() {
-    const data = RESULTS[ds][metric];
+    const data = RESULTS[ds][metric], M = METRIC[metric];
     const max = metric === 'auc30' ? 100 : Math.max(...Object.values(data).flat()) * 1.08;
     box.innerHTML = '';
     Object.entries(data).forEach(([name, [same, multi, ours]]) => {
       const g = document.createElement('div'); g.className = 'qgroup';
-      const fmt = (x) => (metric === 'ate' && ds === 'sk3d' ? x.toFixed(2) : x.toFixed(1));
+      const fmt = (x) => x.toFixed(M.digits[ds]);
       g.innerHTML = `<div class="qbars">
           <div class="qbar same" data-h="${same / max}"><span>${fmt(same)}</span></div>
           <div class="qbar multi" data-h="${multi / max}"><span>${fmt(multi)}</span></div>
           <div class="qbar ours" data-h="${ours / max}"><span>${fmt(ours)}</span></div>
         </div><div class="qname">${name}</div>`;
-      const gap = metric === 'auc30' ? (ours - multi) : (multi - ours);
-      const sign = metric === 'auc30' ? '+' : '−';
       const gl = document.createElement('div'); gl.className = 'qgain';
-      gl.textContent = metric === 'auc30' ? `${sign}${gap.toFixed(1)} vs. native MIXED` : `${sign}${(100 * gap / multi).toFixed(0)}% ATE vs. native MIXED`;
+      gl.textContent = M.higher ? `+${(ours - multi).toFixed(1)} vs. native MIXED` : `−${(100 * (multi - ours) / multi).toFixed(0)}% ${M.label} vs. native MIXED`;
       g.appendChild(gl); box.appendChild(g);
     });
     requestAnimationFrame(() => box.querySelectorAll('.qbar').forEach((b) => (b.style.height = `${Math.max(2, 100 * b.dataset.h)}%`)));
-    document.getElementById('quant-note').textContent = metric === 'auc30' ? NOTE.auc30 : NOTE.ate[ds];
+    document.getElementById('quant-note').textContent = M.note[ds];
   }
   document.querySelectorAll('.qtab').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.qtab').forEach((x) => x.classList.toggle('is-active', x === b)); ds = b.dataset.ds; draw();
@@ -402,7 +410,7 @@ function crossGallery() {
     cur = { key, model };
     modelBox.innerHTML = meta.models.map((m) => `<button class="mtab${m === model ? ' is-active' : ''}" data-m="${m}">${MODEL_NAME[m]}</button>`).join('');
     modelBox.querySelectorAll('.mtab').forEach((b) => b.addEventListener('click', () => show(cur.key, b.dataset.m)));
-    inBox.innerHTML = meta.inputs.map((im, i) => `<img src="./static/images/cross/${im.file}" alt="${meta.title} input view ${i + 1}">`).join('');
+    inBox.innerHTML = meta.inputs.map((im, i) => `<figure><img src="./static/images/cross/${im.file}" alt="${meta.title} input view ${i + 1}"><figcaption>view ${i + 1}</figcaption></figure>`).join('') + '<p class="inputs-label">Input images</p>';
     pv.clear();
     const aspect = meta.inputs.map((im) => im.w / im.h), size = Math.min(0.15, Math.max(0.09, meta.cam_size * 0.7));
     pv.views.forEach((v) => {

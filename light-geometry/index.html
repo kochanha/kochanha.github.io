@@ -247,8 +247,8 @@
 <section id="results" class="section">
   <div class="section-head reveal">
     <p class="kicker">04 &middot; Results</p>
-    <h2>Pose accuracy comes back</h2>
-    <p class="lede">AUC@30 (&times;100, higher is better) of the four frozen backbones. Adapted MIXED approaches, and often exceeds, the native UNIFORM accuracy.</p>
+    <h2>Pose, depth and point maps come back</h2>
+    <p class="lede">Camera pose, depth and fused point maps of the four frozen backbones on LightCity and SK3D. Adapted MIXED approaches, and often exceeds, the native UNIFORM accuracy. The adapters are trained without point map supervision, and LightCity depth is never supervised.</p>
   </div>
 
   <div class="quant reveal" id="quant">
@@ -258,6 +258,9 @@
       <div class="qmetric">
         <button class="qm is-active" data-m="auc30">AUC@30 &uarr;</button>
         <button class="qm" data-m="ate">ATE &darr;</button>
+        <span class="qsep" aria-hidden="true"></span>
+        <button class="qm" data-m="absrel">Depth AbsRel &darr;</button>
+        <button class="qm" data-m="overall">Point map &darr;</button>
       </div>
     </div>
     <div class="quant-chart" id="quant-chart"></div>
@@ -304,9 +307,10 @@
       <button class="gtab" data-k="wildcity">WildCity</button>
     </div>
     <div class="cross-bar">
-      <div class="cross-inputs" id="cross-inputs"></div>
       <div class="cross-models"><span class="cross-label">Backbone</span><span id="cross-models"></span></div>
     </div>
+    <div class="teaser-grid cross-grid">
+    <div class="teaser-inputs cross-inputs" id="cross-inputs"></div>
     <div class="viewer-pair" id="cross-viewer">
       <div class="viewer native">
         <div class="viewer-tag"><span class="dot"></span><span class="t">Native</span></div>
@@ -327,6 +331,7 @@
         <button class="chip" id="cross-spin"><i class="fas fa-pause"></i> Auto-rotate</button>
       </div>
       <div class="viewer-loading" id="cross-loading">Loading point maps&hellip;</div>
+    </div>
     </div>
     <p class="gcaption" id="cross-caption"></p>
   </div>
