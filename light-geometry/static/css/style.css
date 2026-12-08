@@ -100,8 +100,11 @@ img { max-width: 100%; display: block; }
 }
 .btn:hover { text-decoration: none; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3); }
 .btn em { font-style: normal; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 999px; background: rgba(10, 12, 17, 0.1); }
-.btn.is-disabled { cursor: default; opacity: 0.88; }
-.btn.is-disabled:hover { transform: none; box-shadow: none; }
+.btn.is-live { background: #b31b1b; color: #ffffff; box-shadow: 0 6px 18px rgba(179, 27, 27, 0.35); }
+.btn.is-live:hover { background: #c62424; box-shadow: 0 10px 24px rgba(179, 27, 27, 0.45); }
+.btn.is-disabled { cursor: default; background: rgba(242, 243, 246, 0.14); color: rgba(242, 243, 246, 0.72); box-shadow: inset 0 0 0 1px rgba(242, 243, 246, 0.28); }
+.btn.is-disabled em { background: rgba(242, 243, 246, 0.16); }
+.btn.is-disabled:hover { transform: none; box-shadow: inset 0 0 0 1px rgba(242, 243, 246, 0.28); }
 .hero-morph { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; display: block; }
 .hero-legend {
   position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 12px;
